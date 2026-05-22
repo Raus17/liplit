@@ -1,0 +1,25 @@
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: replit-backend-ingress
+  namespace: replit-ns
+  labels:
+    app: replit-backend
+spec:
+  ingressClassName: nginx
+  rules:
+    - host: replit.local
+      http:
+        paths:
+          - path: /
+            pathType: Prefix
+            backend:
+              service:
+                name: replit-backend-service
+                port:
+                  number: 80
+  # Optional: Add TLS for https (requires certificate)
+  # tls:
+  #   - hosts:
+  #       - replit.local
+  #     secretName: replit-tls-cert

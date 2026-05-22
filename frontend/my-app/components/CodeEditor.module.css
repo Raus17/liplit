@@ -1,0 +1,119 @@
+.container {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  background-color: #1e1e1e;
+}
+
+.header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 0 16px;
+  height: 40px;
+  background-color: #252526;
+  border-bottom: 1px solid #333;
+}
+
+.fileInfo {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 13px;
+  color: #cccccc;
+}
+
+.icon {
+  font-size: 14px;
+}
+
+.fileName {
+  font-weight: 500;
+}
+
+.loading {
+  font-size: 12px;
+  color: #6496ff;
+  animation: pulse 1s infinite;
+}
+
+.saving {
+  font-size: 12px;
+  color: #48d597;
+  animation: pulse 1s infinite;
+}
+
+@keyframes pulse {
+  0%,
+  100% {
+    opacity: 1;
+  }
+  50% {
+    opacity: 0.5;
+  }
+}
+
+.placeholder {
+  font-size: 13px;
+  color: #999;
+}
+
+.editorContainer {
+  flex: 1;
+  overflow: hidden;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background-color: #1e1e1e;
+  position: relative;
+}
+
+.editorContainer > div:first-child {
+  width: 100% !important;
+  height: 100% !important;
+}
+
+.loaderOverlay {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background-color: rgba(30, 30, 30, 0.8);
+  backdrop-filter: blur(4px);
+  z-index: 10;
+}
+
+.savingIndicator {
+  position: absolute;
+  bottom: 16px;
+  right: 16px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 12px;
+  background-color: rgba(72, 213, 151, 0.15);
+  border: 1px solid rgba(72, 213, 151, 0.3);
+  border-radius: 4px;
+  font-size: 12px;
+  color: #48d597;
+}
+
+.savingDot {
+  width: 8px;
+  height: 8px;
+  background-color: #48d597;
+  border-radius: 50%;
+  animation: blink 1s infinite;
+}
+
+@keyframes blink {
+  0%,
+  100% {
+    opacity: 1;
+  }
+  50% {
+    opacity: 0.3;
+  }
+}
+

@@ -1,0 +1,35 @@
+.statusBar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 4px 12px;
+  font-size: 12px;
+  border-radius: 4px;
+  transition: all 0.3s ease;
+}
+
+.icon {
+  font-size: 13px;
+}
+
+.text {
+  font-weight: 500;
+}
+
+.loading {
+  background-color: rgba(100, 150, 255, 0.15);
+  color: #6496ff;
+  border: 1px solid rgba(100, 150, 255, 0.3);
+}
+
+.saving {
+  background-color: rgba(72, 213, 151, 0.15);
+  color: #48d597;
+  border: 1px solid rgba(72, 213, 151, 0.3);
+}
+
+.ready {
+  background-color: rgba(144, 202, 249, 0.1);
+  color: #90caf9;
+  border: 1px solid rgba(144, 202, 249, 0.2);
+}

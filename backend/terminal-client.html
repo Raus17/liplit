@@ -1,0 +1,284 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Backend Terminal</title>
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/xterm/5.2.1/xterm.min.css" />
+    <style>
+        body {
+            margin: 0;
+            padding: 10px;
+            background-color: #1e1e1e;
+            font-family: 'Courier New', monospace;
+            color: #fff;
+        }
+        
+        .container {
+            max-width: 1200px;
+            margin: 0 auto;
+            background-color: #252526;
+            border-radius: 8px;
+            overflow: hidden;
+            box-shadow: 0 4px 6px rgba(0,0,0,0.3);
+        }
+        
+        .header {
+            background-color: #2d2d30;
+            padding: 12px 16px;
+            border-bottom: 1px solid #3e3e42;
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+        }
+        
+        .status {
+            display: flex;
+            gap: 20px;
+            align-items: center;
+        }
+        
+        .status-item {
+            display: flex;
+            align-items: center;
+            gap: 8px;
+            font-size: 13px;
+        }
+        
+        .status-indicator {
+            width: 8px;
+            height: 8px;
+            border-radius: 50%;
+            background-color: #ff6b6b;
+        }
+        
+        .status-indicator.connected {
+            background-color: #51cf66;
+        }
+        
+        .controls {
+            display: flex;
+            gap: 8px;
+        }
+        
+        button {
+            padding: 6px 12px;
+            background-color: #007acc;
+            color: white;
+            border: none;
+            border-radius: 4px;
+            cursor: pointer;
+            font-size: 12px;
+            transition: background-color 0.2s;
+        }
+        
+        button:hover {
+            background-color: #005a9e;
+        }
+        
+        button:disabled {
+            background-color: #6a6a6a;
+            cursor: not-allowed;
+        }
+        
+        #terminal {
+            padding: 16px;
+            height: 600px;
+            overflow: auto;
+        }
+        
+        .xterm {
+            background-color: #1e1e1e !important;
+        }
+        
+        .info {
+            padding: 12px 16px;
+            background-color: #2d2d30;
+            border-top: 1px solid #3e3e42;
+            font-size: 12px;
+            color: #969696;
+        }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <div class="header">
+            <h1 style="margin: 0; font-size: 16px;">📟 Backend Terminal</h1>
+            <div class="status">
+                <div class="status-item">
+                    <span class="status-indicator" id="statusIndicator"></span>
+                    <span id="statusText">Disconnected</span>
+                </div>
+                <div class="status-item" id="modeDisplay" style="color: #888;">
+                    Mode: <span id="mode">—</span>
+                </div>
+                <div class="controls">
+                    <button id="connectBtn" onclick="connect()">Connect</button>
+                    <button id="disconnectBtn" onclick="disconnect()" disabled>Disconnect</button>
+                    <button id="clearBtn" onclick="term.clear()" disabled>Clear</button>
+                </div>
+            </div>
+        </div>
+        <div id="terminal"></div>
+        <div class="info">
+            <strong>Terminal ID:</strong> <span id="terminalId">Not connected</span> | 
+            <strong>Mode:</strong> <span id="terminalMode">—</span> | 
+            <strong>Commands:</strong> Type commands and press Enter. Press Ctrl+C to stop processes.
+        </div>
+    </div>
+
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/socket.io/4.5.4/socket.io.min.js"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/xterm/5.2.1/xterm.min.js"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/xterm/5.2.1/xterm-addon-fit.min.js"></script>
+
+    <script>
+        // Initialize xterm terminal
+        const term = new Terminal({
+            cursorBlink: true,
+            cursorStyle: 'bar',
+            theme: {
+                background: '#1e1e1e',
+                foreground: '#d4d4d4',
+                cursor: '#aeafad'
+            },
+            fontSize: 14,
+            fontFamily: "'Consolas', 'Monaco', 'Courier New', monospace"
+        });
+
+        const fitAddon = new FitAddon.FitAddon();
+        term.loadAddon(fitAddon);
+        term.open(document.getElementById('terminal'));
+        fitAddon.fit();
+
+        let socket = null;
+        let terminalId = null;
+        let isConnected = false;
+
+        // Update status display
+        function updateStatus(connected) {
+            isConnected = connected;
+            const indicator = document.getElementById('statusIndicator');
+            const statusText = document.getElementById('statusText');
+            const connectBtn = document.getElementById('connectBtn');
+            const disconnectBtn = document.getElementById('disconnectBtn');
+            const clearBtn = document.getElementById('clearBtn');
+
+            if (connected) {
+                indicator.classList.add('connected');
+                statusText.textContent = 'Connected';
+                connectBtn.disabled = true;
+                disconnectBtn.disabled = false;
+                clearBtn.disabled = false;
+            } else {
+                indicator.classList.remove('connected');
+                statusText.textContent = 'Disconnected';
+                connectBtn.disabled = false;
+                disconnectBtn.disabled = true;
+                clearBtn.disabled = true;
+                terminalId = null;
+                document.getElementById('terminalId').textContent = 'Not connected';
+            }
+        }
+
+        // Connect to backend terminal
+        function connect() {
+            if (socket && isConnected) {
+                term.writeln('Already connected!');
+                return;
+            }
+
+            socket = io();
+
+            socket.on('connect', () => {
+                term.writeln('\r\n✓ Connected to server\r\n');
+                updateStatus(true);
+
+                // Request a new terminal
+                socket.emit('terminal:create', (response) => {
+                    if (response.success) {
+                        terminalId = response.terminalId;
+                        document.getElementById('terminalMode').textContent = response.mode || 'Local Shell';
+                        document.getElementById('mode').textContent = response.mode || 'Local Shell';
+                        term.writeln('✓ Pseudo terminal created');
+                        term.writeln(`✓ Mode: ${response.mode}`);
+                        if (response.dockerContainer) {
+                            term.writeln(`✓ Docker Container: ${response.dockerContainer}`);
+                        }
+                        document.getElementById('terminalId').textContent = terminalId;
+                        term.write('\r\n$ ');
+                    } else {
+                        term.writeln('✗ Failed to create terminal: ' + response.error);
+                    }
+                });
+            });
+
+            socket.on('terminal:data', (data) => {
+                term.write(data.data);
+            });
+
+            socket.on('terminal:error', (data) => {
+                term.writeln('\r\n✗ Error: ' + data.error);
+                term.write('$ ');
+            });
+
+            socket.on('terminal:exit', () => {
+                term.writeln('\r\n✗ Terminal exited');
+                updateStatus(false);
+            });
+
+            socket.on('disconnect', () => {
+                term.writeln('\r\n✗ Disconnected from server');
+                updateStatus(false);
+            });
+
+            socket.on('connect_error', (error) => {
+                term.writeln('✗ Connection error: ' + error.message);
+                updateStatus(false);
+            });
+        }
+
+        // Disconnect from terminal
+        function disconnect() {
+            if (terminalId && socket) {
+                socket.emit('terminal:close', { terminalId }, () => {
+                    term.writeln('\r\n✓ Terminal closed');
+                });
+            }
+            if (socket) {
+                socket.disconnect();
+            }
+            updateStatus(false);
+        }
+
+        // Handle keyboard input
+        term.onData((data) => {
+            if (terminalId && socket) {
+                socket.emit('terminal:input', {
+                    terminalId: terminalId,
+                    input: data
+                });
+            }
+        });
+
+        // Handle terminal resize
+        window.addEventListener('resize', () => {
+            if (term) {
+                fitAddon.fit();
+                if (terminalId && socket && isConnected) {
+                    socket.emit('terminal:resize', {
+                        terminalId: terminalId,
+                        cols: term.cols,
+                        rows: term.rows
+                    });
+                }
+            }
+        });
+
+        // Initial setup
+        term.writeln('Backend Terminal Client');
+        term.writeln('========================\r\n');
+        term.writeln('Click "Connect" button to start\r\n');
+        updateStatus(false);
+    </script>
+</body>
+</html>
