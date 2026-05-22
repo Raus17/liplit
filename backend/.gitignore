@@ -15,6 +15,9 @@ lerna-debug.log*
 .env.test.local
 .env.production.local
 
+# Secrets
+k8s/03-secret.yaml
+
 # IDE
 .vscode/
 .idea/
