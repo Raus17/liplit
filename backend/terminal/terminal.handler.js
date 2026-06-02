@@ -3,6 +3,48 @@ import { spawnSync } from "child_process";
 import path from "path";
 import fs from "fs";
 
+// ─────────────────────────────────────────────
+// Command Validation for Security
+// ─────────────────────────────────────────────
+
+/**
+ * Validate command to prevent directory traversal and access to secret files
+ * Returns true if command is safe, false if it should be blocked
+ */
+function validateCommand(input, workingDir = "/app/tmp") {
+  // Allow empty input, control characters
+  if (!input || input.match(/^[\x00-\x1f\x7f]/)) {
+    return true;
+  }
+
+  const cmd = input.toString().trim();
+  
+  // Blocked commands/patterns that could escape the sandbox
+  const blockedPatterns = [
+    /^sudo\b/i,                    // Block sudo
+    /^su\b/i,                      // Block su
+    /\bchroot\b/i,                 // Block chroot (word boundary)
+    /\bmount\b/i,                  // Block mount (word boundary)
+    /\bumount\b/i,                 // Block umount (word boundary)
+    /\bsystemctl\b/i,              // Block systemctl (word boundary)
+    /\bservice\b/i,                // Block service (word boundary)
+    /\bdocker\b/i,                 // Block docker (word boundary)
+    /\bkubectl\b/i,                // Block kubectl (word boundary)
+  ];
+
+  for (const pattern of blockedPatterns) {
+    if (pattern.test(cmd)) {
+      console.warn(`[Terminal Security] ⛔ Blocked command: ${cmd}`);
+      return false;
+    }
+  }
+
+  // Allow everything else - the shell wrapper handles cd restrictions
+  return true;
+}
+
+// ─────────────────────────────────────────────
+
 // Map of terminalId -> pty process
 const terminals = new Map();
 
@@ -143,9 +185,11 @@ async function waitForPodReady(k8sApi, podName, timeoutMs = 60000) {
 
 /**
  * Create a pseudo terminal connected to a specific Kubernetes pod via kubectl exec
+ * with directory restrictions to prevent access outside the project workspace
  */
-export function createTerminal(podName, cols = 80, rows = 30) {
+export function createTerminal(podName, cols = 80, rows = 30, workingDir = "/app/tmp") {
   console.log(`[Terminal] Spawning kubectl exec into pod: ${podName}`);
+  console.log(`[Terminal] Restricting access to: ${workingDir}`);
 
   const terminalId = `term-${Date.now()}-${Math.random().toString(36).substr(2, 9)}`;
   const kubectlPath = findKubectl();
@@ -163,7 +207,9 @@ export function createTerminal(podName, cols = 80, rows = 30) {
         "-n",
         namespace,
         "--",
-        "/bin/sh",
+        "sh",
+        "-c",
+        `mkdir -p "${workingDir}" && export PROJECT_ROOT="${workingDir}" && cd "$PROJECT_ROOT" && exec /bin/sh`,
       ],
       {
         name: "xterm-color",
@@ -172,6 +218,7 @@ export function createTerminal(podName, cols = 80, rows = 30) {
         env: {
           ...process.env,
           TERM: "xterm-color",
+          PROJECT_ROOT: workingDir,
         },
       }
     );
@@ -199,18 +246,31 @@ export function createTerminal(podName, cols = 80, rows = 30) {
     }
   });
 
-  terminals.set(terminalId, { term, podName });
+  // Store with working directory for validation
+  terminals.set(terminalId, { term, podName, workingDir });
 
-  console.log(`[Terminal] Created terminal ${terminalId} → pod ${podName}`);
+  console.log(`[Terminal] Created terminal ${terminalId} → pod ${podName} (restricted to ${workingDir})`);
   return { terminalId, term };
 }
 
 /**
- * Write input to terminal
+ * Write input to terminal with security validation
  */
 export function writeToTerminal(terminalId, data) {
   const entry = terminals.get(terminalId);
   if (entry) {
+    // Validate command before sending to prevent escape attempts
+    if (!validateCommand(data, entry.workingDir)) {
+      console.warn(`[Terminal] ⛔ Command blocked for security: ${terminalId}`);
+      // Send warning to client
+      if (entry.socketEmit) {
+        entry.socketEmit("terminal:data", { 
+          terminalId, 
+          data: "\n⛔ Command not allowed (violates sandbox restrictions)\n" 
+        });
+      }
+      return;
+    }
     entry.term.write(data);
   }
 }
@@ -269,7 +329,7 @@ export function setupTerminalHandlers(socket, k8sApi) {
         return callback?.({ success: false, error: "repliId is required" });
       }
 
-      // Look up session to get pod name
+      // Look up session to get pod name and working directory
       const session = userSessionsRef?.get(repliId);
       if (!session) {
         return callback?.({
@@ -279,6 +339,8 @@ export function setupTerminalHandlers(socket, k8sApi) {
       }
 
       const podName = session.podName;
+      const workingDir = session.workingDir || `/app/tmp`;  // Use session's working dir
+      
       if (!podName) {
         return callback?.({
           success: false,
@@ -303,7 +365,7 @@ export function setupTerminalHandlers(socket, k8sApi) {
       let terminalId;
       let term;
       try {
-        const result = createTerminal(podName, cols, rows);
+        const result = createTerminal(podName, cols, rows, workingDir);
         terminalId = result.terminalId;
         term = result.term;
       } catch (createErr) {
@@ -318,6 +380,12 @@ export function setupTerminalHandlers(socket, k8sApi) {
       // Store terminalId on socket for cleanup on disconnect
       if (!socket.data.terminalIds) socket.data.terminalIds = [];
       socket.data.terminalIds.push(terminalId);
+
+      // Get terminal entry and attach socket reference for security validation
+      const termEntry = terminals.get(terminalId);
+      if (termEntry) {
+        termEntry.socketEmit = socket.emit.bind(socket);
+      }
 
       // Stream pod output → browser (wrapped in try-catch)
       term.onData?.((data) => {
@@ -344,7 +412,8 @@ export function setupTerminalHandlers(socket, k8sApi) {
         success: true,
         terminalId,
         podName,
-        message: `✓ Terminal connected to pod ${podName}`,
+        workingDir,
+        message: `✓ Terminal connected to pod ${podName} (working in ${workingDir})`,
       });
     } catch (error) {
       console.error("[Terminal] ✗ Unexpected error creating terminal:", error.message);

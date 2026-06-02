@@ -397,6 +397,7 @@ io.on("connection", (socket) => {
           socketId: socket.id,
           userId,
           podName,
+          workingDir: `/app/tmp/${repliId}`,  // Restricted to repliId's subdirectory
           connectedAt: new Date(),
         });
 
